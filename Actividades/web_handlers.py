@@ -941,6 +941,7 @@ class ActualizarRegistroAccionHandler(BaseRoute):
             self.redirect('/?error=Falta ID de registro')
             return
             
+        fecha_atencion = data.get('fecha_atencion', [''])[0].strip()
         registro_update = {
             'TIPO DE ACTIVIDAD': data.get('actividad', [''])[0],
             'DEPENDENCIA': data.get('ubicacion', [''])[0],
@@ -948,10 +949,12 @@ class ActualizarRegistroAccionHandler(BaseRoute):
             'TIPO DE SOLICITUD': data.get('tipo_solicitud', [''])[0],
             'MEDIO DE SOLICITUD': data.get('medio_solicitud', [''])[0],
             'CUMPLIDO': data.get('cumplido', ['Sí'])[0],
-            'FECHA ATENCIÓN': data.get('fecha_atencion', [''])[0],
+            'FECHA ATENCIÓN': fecha_atencion,
             'OBSERVACIONES': data.get('observaciones', [''])[0],
             'DESCRIPCIÓN': data.get('observaciones', [''])[0]
         }
+        if fecha_atencion:
+            registro_update['FECHA'] = f"{fecha_atencion} {datetime.now().strftime('%H:%M:%S')}"
         
         from database import actualizar_registro
         if actualizar_registro(int(id_reg), registro_update, self.usuario_actual):

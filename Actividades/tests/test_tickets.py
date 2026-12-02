@@ -10,7 +10,7 @@ DATOS_TICKET = {
     "solicitante": "Carlos Pérez",
     "correo": "carlos@example.com",
     "telefono": "3001234567",
-    "tipo_solicitud": "Impresoras (Configuración / No imprime / Tóner)",
+    "tipo_solicitud": "Impresora",
     "prioridad": "Alta",
     "descripcion": "La impresora no imprime desde el equipo de la oficina.",
 }

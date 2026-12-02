@@ -59,27 +59,12 @@ try {
 }
 
 $tiposSolicitudPredeterminados = array(
-    'Impresoras (Configuración / No imprime / Tóner)',
-    'Escáner / Digitalización de documentos',
-    'Hardware / Falla en equipo (No enciende / Se apaga / Pantalla)',
-    'Mantenimiento Preventivo / Limpieza física',
-    'Revisión de Periféricos (Teclado, Mouse, Monitor, Cables)',
-    'Red e Internet (Sin conexión / Caída de red / Wi-Fi)',
-    'Punto de Red / Conector RJ45 dañado',
-    'Telefonía IP / Configuración de Extensión',
-    'Software / Instalación o actualización de programas',
-    'Microsoft Office (Word, Excel, Outlook / Activación)',
-    'Aplicativos Institucionales (SAIMYR, Catastro, SECOP, etc.)',
-    'Antivirus / Detección y limpieza de virus',
-    'Correo Institucional (Acceso, configuración o fallas)',
-    'Cambio o restablecimiento de contraseña',
-    'Asignación o retiro de permisos y usuarios',
-    'Acceso al Dominio / Carpetas compartidas en servidor',
-    'Apoyo técnico en Sala de Juntas / Eventos / Concejo',
-    'Configuración de Video Beam / Proyector / Sonido',
-    'Préstamo de equipo portátil para comisión o evento',
-    'Consulta / Asesoría y acompañamiento tecnológico',
-    'Otros requerimientos de soporte TI'
+    'Impresora',
+    'Scanner',
+    'No prende el equipo',
+    'Software',
+    'Aplicativos',
+    'Red (Internet o carpetas compartidas)'
 );
 
 $tiposBd = array();
@@ -296,18 +281,12 @@ $pestanaActiva = ($radicadoBuscado !== '' || isset($_GET['consultar'])) ? 'consu
 
                                     <div class="col-md-6">
                                         <label class="form-label fw-bold">Tipo de Solicitud *</label>
-                                        <div class="input-group">
-                                            <span class="input-group-text bg-light"><i class="fas fa-tools text-muted"></i></span>
-                                            <input type="text" name="tipo_solicitud" list="lista-tipos" class="form-control" placeholder="Escriba o seleccione el tipo de soporte..." required autocomplete="off">
-                                        </div>
-                                        <datalist id="lista-tipos">
+                                        <select name="tipo_solicitud" class="form-select" required>
+                                            <option value="">Seleccione el tipo de solicitud...</option>
                                             <?php foreach ($tiposSolicitud as $tipo): ?>
-                                                <option value="<?php echo e($tipo); ?>">
+                                                <option value="<?php echo e($tipo); ?>"><?php echo e($tipo); ?></option>
                                             <?php endforeach; ?>
-                                        </datalist>
-                                        <div class="form-text text-muted small" style="font-size: 0.78rem;">
-                                            <i class="fas fa-search me-1"></i> Puede buscar en la lista o escribir uno nuevo si no aparece.
-                                        </div>
+                                        </select>
                                     </div>
 
                                     <div class="col-md-6">

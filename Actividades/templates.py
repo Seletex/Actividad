@@ -110,8 +110,8 @@ _SIDEBAR_TEMPLATE = """
                 <a href="/exportar" class="list-group-item list-group-item-action {active_exportar}">
                     <i class="fas fa-file-export me-2 text-primary"></i> Exportar
                 </a>
-                <a href="/tickets" class="list-group-item list-group-item-action">
-                    <i class="fas fa-headset me-2 text-primary"></i> Mesa de Ayuda
+                <a href="/tickets" class="list-group-item list-group-item-action {active_tickets}">
+                    <i class="fas fa-headset me-2 text-primary"></i> Mesa de Ayuda__BADGE_TICKETS__
                 </a>
             </div>
         </div>
@@ -147,7 +147,7 @@ _NAVBAR_TEMPLATE = """
                         <a class="nav-link text-white" href="/exportar"><i class="fas fa-file-export me-2"></i> Exportar</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link text-white" href="/tickets"><i class="fas fa-headset me-2"></i> Mesa de Ayuda</a>
+                        <a class="nav-link text-white" href="/tickets"><i class="fas fa-headset me-2"></i> Mesa de Ayuda__BADGE_TICKETS_NAV__</a>
                     </li>
                 </ul>
 
@@ -270,7 +270,7 @@ MAIN_TEMPLATE = """
 
     <div class="container-fluid p-0">
         <div class="row g-0">
-            """ + _SIDEBAR_TEMPLATE.format(active_inicio="active", active_listado="", active_gestion="", active_estadisticas="", active_exportar="") + """
+            """ + _SIDEBAR_TEMPLATE.format(active_inicio="active", active_listado="", active_gestion="", active_estadisticas="", active_exportar="", active_tickets="") + """
 
             <div class="col-md-10 main-content">
                 <div class="container-fluid">
@@ -386,11 +386,11 @@ CAMBIAR_CONTRASENA_TEMPLATE = """
                 {campo_actual}
                 <div class="mb-3">
                     <label class="form-label">Nueva contraseña</label>
-                    <input type="password" name="nueva_contrasena" class="form-control" required minlength="6" autocomplete="new-password">
+                    <input type="password" name="nueva_contrasena" class="form-control" required minlength="8" autocomplete="new-password" title="Mínimo 8 caracteres, con mayúscula, minúscula y número">
                 </div>
                 <div class="mb-3">
                     <label class="form-label">Confirmar contraseña</label>
-                    <input type="password" name="confirmar_contrasena" class="form-control" required minlength="6" autocomplete="new-password">
+                    <input type="password" name="confirmar_contrasena" class="form-control" required minlength="8" autocomplete="new-password" title="Mínimo 8 caracteres, con mayúscula, minúscula y número">
                 </div>
                 <div class="form-text mb-3">Mínimo 6 caracteres.</div>
                 <button type="submit" class="btn btn-primary w-100"><i class="fas fa-key"></i> {boton}</button>
@@ -431,7 +431,7 @@ GESTION_TEMPLATE = """
 
     <div class="container-fluid p-0">
         <div class="row g-0">
-            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="active", active_estadisticas="", active_exportar="") + """
+            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="active", active_estadisticas="", active_exportar="", active_tickets="") + """
 
             <div class="col-md-10 main-content">
                 <div class="container-fluid">
@@ -569,7 +569,7 @@ ESTADISTICAS_TEMPLATE = """
 
     <div class="container-fluid p-0">
         <div class="row g-0">
-            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="active", active_exportar="") + """
+            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="active", active_exportar="", active_tickets="") + """
 
             <div class="col-md-10 main-content">
                 <div class="row g-4 mb-4">
@@ -764,7 +764,7 @@ EXPORTAR_TEMPLATE = """
 
     <div class="container-fluid p-0">
         <div class="row g-0">
-            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="", active_exportar="active") + """
+            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="", active_exportar="active", active_tickets="") + """
 
             <div class="col-md-10 main-content">
                 <h2 class="mb-4"><i class="fas fa-download"></i> Exportar Datos</h2>
@@ -1068,7 +1068,7 @@ EDIT_REGISTRO_TEMPLATE = _EDIT_REG_BASE.replace(
 ).replace(
     "{navbar}", _NAVBAR_TEMPLATE.replace("{icono}", "edit").replace("{titulo}", "Editar Registro")
 ).replace(
-    "{sidebar}", _SIDEBAR_TEMPLATE.format(active_inicio="active", active_listado="", active_gestion="", active_estadisticas="", active_exportar="")
+    "{sidebar}", _SIDEBAR_TEMPLATE.format(active_inicio="active", active_listado="", active_gestion="", active_estadisticas="", active_exportar="", active_tickets="")
 )
 
 
@@ -1103,7 +1103,7 @@ LISTADO_TEMPLATE = """
 
     <div class="container-fluid p-0">
         <div class="row g-0">
-            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="active", active_gestion="", active_estadisticas="", active_exportar="") + """
+            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="active", active_gestion="", active_estadisticas="", active_exportar="", active_tickets="") + """
 
             <div class="col-md-10 main-content">
                 <div class="container-fluid">
@@ -1309,7 +1309,7 @@ ACCESO_GRANTED_TEMPLATE = """
 
     <div class="container-fluid p-0">
         <div class="row g-0">
-            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="", active_exportar="") + """
+            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="", active_exportar="", active_tickets="") + """
 
             <div class="col-md-10 main-content">
                 <div class="container-fluid">
@@ -1383,7 +1383,7 @@ SHELL_SESIONES_TEMPLATE = """
 
     <div class="container-fluid p-0">
         <div class="row g-0">
-            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="", active_exportar="") + """
+            """ + _SIDEBAR_TEMPLATE.format(active_inicio="", active_listado="", active_gestion="", active_estadisticas="", active_exportar="", active_tickets="") + """
 
             <div class="col-md-10 main-content">
                 <div class="container-fluid">

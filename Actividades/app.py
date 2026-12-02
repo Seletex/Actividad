@@ -38,6 +38,7 @@ from database import (
     verificar_credenciales, establecer_contrasena, usuario_tiene_contrasena,
     usuario_debe_cambiar_contrasena, marcar_debe_cambiar_contrasena,
     registrar_auditoria, obtener_bitacora, limpiar_bitacora,
+    validar_politica_contrasena as db_validar_politica_contrasena,
     registrar_sesion, sesion_es_valida, revocar_sesiones, revocar_token_sesion,
     listar_sesiones, purgar_sesiones_antiguas,
     ticket_crear, ticket_obtener_por_radicado, ticket_obtener_por_id,
@@ -48,7 +49,7 @@ from ticket_notifications import (
     notificar_ticket_nuevo, notificar_ticket_resuelto
 )
 from ticket_templates import (
-    DEPENDENCIAS_OFICIALES, TIPOS_SOLICITUD_MESA_AYUDA,
+    DEPENDENCIAS_OFICIALES, TIPOS_SOLICITUD_MESA_AYUDA, PRIORIDADES_MESA_AYUDA,
     render_portal_tickets, render_gestion_tickets, TICKETS_PAGE
 )
 from web_security import (
@@ -126,6 +127,28 @@ def _inyectar_csrf(html_page):
         return form_tag.rstrip('>') + f'>{hidden}'
     html_page = re.sub(r'<form[^>]*method=["\']POST["\'][^>]*>', _add, html_page, flags=re.IGNORECASE)
     html_page = re.sub(r'<form[^>]*method=["\']post["\'][^>]*>', _add, html_page, flags=re.IGNORECASE)
+
+    # Badge de tickets pendientes en el menú (paridad con PHP).
+    badge_sidebar = ''
+    badge_nav = ''
+    if '__BADGE_TICKETS__' in html_page or '__BADGE_TICKETS_NAV__' in html_page:
+        try:
+            pendientes = ticket_conteo_pendientes()
+        except Exception:
+            pendientes = 0
+        if pendientes > 0:
+            badge_sidebar = (
+                ' <span class="badge bg-danger rounded-pill float-end">'
+                + str(int(pendientes))
+                + '</span>'
+            )
+            badge_nav = (
+                ' <span class="badge bg-danger rounded-pill ms-1">'
+                + str(int(pendientes))
+                + '</span>'
+            )
+    html_page = html_page.replace('__BADGE_TICKETS_NAV__', badge_nav)
+    html_page = html_page.replace('__BADGE_TICKETS__', badge_sidebar)
     return html_page
 
 
@@ -1259,8 +1282,9 @@ def cambiar_contrasena():
     if nueva != confirmar:
         return redirect(url_for('cambiar_contrasena_pagina', error='Las contraseñas no coinciden'))
 
-    if len(nueva) < 6:
-        return redirect(url_for('cambiar_contrasena_pagina', error='La contraseña debe tener al menos 6 caracteres'))
+    ok_politica, msg_politica = db_validar_politica_contrasena(nueva, usuario=usuario)
+    if not ok_politica:
+        return redirect(url_for('cambiar_contrasena_pagina', error=msg_politica))
 
     ok, msg = establecer_contrasena(usuario, nueva, limpiar_debe_cambiar=True)
     accion = "CONTRASENA_INICIAL" if not usuario_tiene_contrasena(usuario) else "CAMBIO_CONTRASENA"
@@ -1593,8 +1617,9 @@ def asignar_contrasena():
     if target not in data.get("usuarios", []):
         return redirect(url_for('gestion', error='Usuario no encontrado'))
 
-    if len(nueva) < 6:
-        return redirect(url_for('gestion', error='La contraseña debe tener al menos 6 caracteres'))
+    ok_politica, msg_politica = db_validar_politica_contrasena(nueva, usuario=target)
+    if not ok_politica:
+        return redirect(url_for('gestion', error=msg_politica))
 
     ok, msg = establecer_contrasena(target, nueva, limpiar_debe_cambiar=not forzar)
     if not ok:
@@ -2102,8 +2127,12 @@ def ticket_portal():
                 solicitante = sanitizar(request.form.get('solicitante'), 150)
                 tipo_solicitud = sanitizar(request.form.get('tipo_solicitud'), 150)
                 descripcion = sanitizar(request.form.get('descripcion'), 2000)
-                if not (dependencia and solicitante and tipo_solicitud and descripcion):
+                prioridad = sanitizar(request.form.get('prioridad'), 60)
+                prioridades_validas = {v for v, _ in PRIORIDADES_MESA_AYUDA}
+                if not (dependencia and solicitante and tipo_solicitud and descripcion and prioridad):
                     error = 'Por favor complete todos los campos obligatorios (*).'
+                elif prioridad not in prioridades_validas:
+                    error = 'Seleccione una prioridad válida.'
                 else:
                     try:
                         ticket_creado = ticket_crear({
@@ -2113,7 +2142,7 @@ def ticket_portal():
                             'descripcion': descripcion,
                             'telefono': sanitizar(request.form.get('telefono'), 50),
                             'correo': sanitizar(request.form.get('correo'), 150),
-                            'prioridad': sanitizar(request.form.get('prioridad'), 20) or 'Media',
+                            'prioridad': prioridad,
                         })
                         registrar_auditoria(
                             solicitante or 'portal',
@@ -2124,11 +2153,11 @@ def ticket_portal():
                         try:
                             notificar_ticket_nuevo(ticket_creado)
                         except Exception:
-                            logger.warning("No se pudo notificar el ticket nuevo", exc_info=True)
+                            logger.exception("Fallo notificando ticket nuevo")
+                        pestana = 'resultado'
                     except Exception:
-                        logger.exception("Error registrando ticket desde el portal público")
-                        error = 'No se pudo registrar la solicitud. Intente nuevamente.'
-            pestana = 'radicar'
+                        logger.exception("No se pudo radicar el ticket")
+                        error = 'Ocurrió un error al guardar la solicitud. Por favor intente nuevamente.'
 
     if radicado_buscado:
         try:

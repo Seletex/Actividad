@@ -7,6 +7,7 @@ import os
 import copy
 import pandas as pd
 import unicodedata
+import re
 from datetime import datetime
 from config import TEMPLATE_EXCEL, logger
 from database import cargar_registros
@@ -515,8 +516,27 @@ def generar_informe_template(df, output_path, contrato_data=None):
         # Calcular cuántas filas necesitamos exactamente
         df_reporte = df.copy()
         if 'TIPO DE ACTIVIDAD' in df_reporte.columns:
-            df_reporte = df_reporte.sort_values(by=['TIPO DE ACTIVIDAD', 'FECHA'])
-            resumen_counts = df_reporte['TIPO DE ACTIVIDAD'].value_counts().to_dict()
+            def _clave_actividad(valor):
+                texto = '' if valor is None else str(valor)
+                texto = texto.strip().lower()
+                texto = unicodedata.normalize('NFKD', texto)
+                texto = ''.join(ch for ch in texto if not unicodedata.combining(ch))
+                texto = re.sub(r'^[0-9]+[\.\)\-\s\t]+', '', texto)
+                texto = re.sub(r'\s+', ' ', texto).strip()
+                return texto
+            df_reporte['_ACT_CLAVE'] = df_reporte.get('TIPO DE ACTIVIDAD', '').map(_clave_actividad) if 'TIPO DE ACTIVIDAD' in df_reporte.columns else ''
+            df_reporte = df_reporte.sort_values(by=['_ACT_CLAVE', 'FECHA'] if 'TIPO DE ACTIVIDAD' in df_reporte.columns else ['FECHA'])
+            resumen_pairs = []
+            seen_claves = set()
+            for _, rr in df_reporte.iterrows():
+                c = rr.get('_ACT_CLAVE', '')
+                if c in seen_claves:
+                    continue
+                seen_claves.add(c)
+                nombre = rr.get('TIPO DE ACTIVIDAD', '')
+                count = int((df_reporte['_ACT_CLAVE'] == c).sum()) if '_ACT_CLAVE' in df_reporte.columns else 0
+                resumen_pairs.append((nombre, count))
+            resumen_counts = {k:v for k,v in resumen_pairs}
             num_grupos = len(resumen_counts)
         else:
             resumen_counts = {}
@@ -535,9 +555,10 @@ def generar_informe_template(df, output_path, contrato_data=None):
 
         for _, row in df_reporte.iterrows():
             actividad_actual = row.get('TIPO DE ACTIVIDAD', '')
+            actividad_clave = row.get('_ACT_CLAVE', _clave_actividad(actividad_actual))
             
             # Si cambia la actividad, mostrar subtotal de la anterior
-            if ultima_actividad is not None and actividad_actual != ultima_actividad:
+            if ultima_actividad is not None and actividad_clave != ultima_actividad:
                 ws.cell(row=current_row, column=1, value="ACTIVIDADES: ")
                 ws.cell(row=current_row, column=2, value=conteo_actividad).font = openpyxl.styles.Font(bold=True)
                 ws.merge_cells(start_row=current_row, start_column=2, end_row=current_row, end_column=10)
@@ -584,7 +605,7 @@ def generar_informe_template(df, output_path, contrato_data=None):
                     if style is not None:
                         cell._style = style
             
-            ultima_actividad = actividad_actual
+            ultima_actividad = actividad_clave
             conteo_actividad += 1
             total_general += 1
             current_row += 1

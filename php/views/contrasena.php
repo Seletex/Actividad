@@ -49,13 +49,13 @@ iniciar_pagina($titulo, 'gestion', 'key');
                     <div class="mb-3">
                         <label class="form-label">Nueva contraseña</label>
                         <input type="password" name="nueva_contrasena" class="form-control"
-                               autocomplete="new-password" minlength="6" required>
+                               autocomplete="new-password" minlength="8" required title="Mínimo 8 caracteres, con mayúscula, minúscula y número">
                         <div class="form-text">Mínimo 6 caracteres.</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Confirmar nueva contraseña</label>
                         <input type="password" name="confirmar_contrasena" class="form-control"
-                               autocomplete="new-password" minlength="6" required>
+                               autocomplete="new-password" minlength="8" required title="Mínimo 8 caracteres, con mayúscula, minúscula y número">
                     </div>
                     <div class="d-grid">
                         <button type="submit" class="btn btn-primary"><?php echo e($titulo); ?></button>

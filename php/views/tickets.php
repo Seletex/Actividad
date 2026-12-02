@@ -133,9 +133,10 @@ foreach ($tickets as $t) {
                                 elseif ($t['estado'] === 'Resuelto') $badgeClass = 'bg-success text-white';
 
                                 $prioClass = 'bg-secondary';
-                                if ($t['prioridad'] === 'Alta') $prioClass = 'bg-danger text-white';
-                                elseif ($t['prioridad'] === 'Urgente') $prioClass = 'bg-danger bg-opacity-75 text-white';
-                                elseif ($t['prioridad'] === 'Media') $prioClass = 'bg-primary text-white';
+                                $prioVal = (string)$t['prioridad'];
+                                if ($prioVal === 'Alta' || $prioVal === 'Urgente' || strpos($prioVal, 'Alta interna') === 0) $prioClass = 'bg-danger text-white';
+                                elseif ($prioVal === 'Media') $prioClass = 'bg-primary text-white';
+                                elseif ($prioVal === 'Baja') $prioClass = 'bg-light text-dark border';
                             ?>
                             <tr>
                                 <td>

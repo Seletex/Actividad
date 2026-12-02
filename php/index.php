@@ -484,7 +484,7 @@ if ($ruta === 'cambiar_contrasena') {
             redirigir('cambiar_contrasena', array('error' => 'Las contraseñas no coinciden'));
         }
         if (largo($nueva) < 6) {
-            redirigir('cambiar_contrasena', array('error' => 'La contraseña debe tener al menos 6 caracteres'));
+            redirigir('cambiar_contrasena', array('error' => 'La contraseña debe tener al menos 8 caracteres e incluir mayúscula, minúscula y número'));
         }
 
         $tenia = usuario_tiene_contrasena($usuario);

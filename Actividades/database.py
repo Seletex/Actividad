@@ -682,10 +682,33 @@ def verificar_credenciales(usuario, contrasena):
         return False, "error_bd"
 
 
+def validar_politica_contrasena(contrasena, usuario=None):
+    """Valida la política para contraseñas nuevas/cambiadas.
+
+    No se aplica a contraseñas ya almacenadas; solo a cambios nuevos.
+    """
+    if not contrasena:
+        return False, "La contraseña es obligatoria"
+    if len(contrasena) < 8:
+        return False, "La contraseña debe tener al menos 8 caracteres"
+    if len(contrasena) > 128:
+        return False, "La contraseña no puede superar 128 caracteres"
+    if not re.search(r"[A-ZÁÉÍÓÚÜÑ]", contrasena):
+        return False, "La contraseña debe incluir al menos una letra mayúscula"
+    if not re.search(r"[a-záéíóúüñ]", contrasena):
+        return False, "La contraseña debe incluir al menos una letra minúscula"
+    if not re.search(r"[0-9]", contrasena):
+        return False, "La contraseña debe incluir al menos un número"
+    if usuario and contrasena.strip().lower() == str(usuario).strip().lower():
+        return False, "La contraseña no puede ser igual al nombre de usuario"
+    return True, ""
+
+
 def establecer_contrasena(usuario, contrasena, limpiar_debe_cambiar=True):
     """Establece o cambia la contraseña de un usuario."""
-    if not contrasena or len(contrasena) < 6:
-        return False, "La contraseña debe tener al menos 6 caracteres"
+    ok_politica, msg_politica = validar_politica_contrasena(contrasena, usuario=usuario)
+    if not ok_politica:
+        return False, msg_politica
 
     try:
         password_hash, password_salt = _hash_contrasena(contrasena)
@@ -1757,10 +1780,14 @@ def cargar_registros(usuario=None):
         query = "SELECT * FROM registros"
         if filtro:
             query += " WHERE " + " AND ".join(filtro)
-            
+
+        # Orden cronológico por defecto en BD; la UI vuelve a ordenar por fecha real.
         if DATABASE_URL:
+            query += " ORDER BY fecha DESC NULLS LAST, id DESC"
             query = query.replace('?', '%s')
-            
+        else:
+            query += " ORDER BY datetime(fecha) DESC, id DESC"
+
         df = pd.read_sql_query(query, conn, params=params)
         conn.close()
         
@@ -1943,7 +1970,7 @@ def actualizar_registro(id_registro, data, usuario):
 # actividades. Un ticket resuelto genera una actividad oficial por cada
 # tecnico que participo, igual que en la version PHP.
 
-_TICKET_PRIORIDADES = ("Baja", "Media", "Alta", "Urgente")
+_TICKET_PRIORIDADES = ("Baja", "Media", "Alta", "Alta interna - Hacienda", "Alta interna - Despacho Alcaldesa", "Alta interna - Reunión")
 _TICKET_ESTADOS = ("Pendiente", "En proceso", "Resuelto")
 ACTIVIDAD_TICKET_DEFAULT = "Soporte técnico y mantenimiento"
 

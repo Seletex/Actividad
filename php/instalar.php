@@ -136,7 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$instalada) {
             $usuarioAdmin = 'admin';
         }
         if (largo($claveAdmin) < 6) {
-            $errores[] = 'La contraseña del administrador debe tener al menos 6 caracteres.';
+            $errores[] = 'La contraseña del administrador debe tener al menos 8 caracteres e incluir mayúscula, minúscula y número.';
         }
 
         if (empty($errores)) {
@@ -216,7 +216,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$instalada) {
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Contraseña del administrador</label>
-                        <input type="password" name="clave_admin" class="form-control" minlength="6" required>
+                        <input type="password" name="clave_admin" class="form-control" minlength="8" required>
                     </div>
                     <?php if ($hayDatos): ?>
                         <div class="form-check mb-3">

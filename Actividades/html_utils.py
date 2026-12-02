@@ -227,7 +227,7 @@ def generar_gestion_usuarios(usuario_actual):
         <form action="/asignar_contrasena" method="POST" class="d-flex align-items-center gap-1 mt-1">
             <input type="hidden" name="usuario" value="{usuario_escaped}">
             <input type="password" name="nueva_contrasena" class="form-control form-control-sm"
-                   style="max-width:150px" placeholder="Nueva clave" minlength="6" required autocomplete="new-password">
+                   style="max-width:150px" placeholder="Nueva clave (mín. 8, Aa1)" minlength="8" required autocomplete="new-password">
             <label class="small text-muted mb-0 ms-1 text-nowrap">
                 <input type="checkbox" name="forzar_cambio" value="1" class="me-1">Forzar
             </label>
@@ -376,6 +376,27 @@ def generar_gestion_actividades_personales_por_usuario():
         return "<div class='alert alert-danger'>Error cargando actividades personales</div>"
 
 
+
+def _ordenar_por_fecha(df, ascending=False):
+    """Ordena por fecha de forma robusta aunque venga como texto o datetime."""
+    if df is None or df.empty or 'FECHA' not in df.columns:
+        return df
+    ordenado = df.copy()
+    ordenado['_FECHA_ORD'] = pd.to_datetime(ordenado['FECHA'], errors='coerce')
+    if 'ID' in ordenado.columns:
+        ordenado['_ID_ORD'] = pd.to_numeric(ordenado['ID'], errors='coerce')
+        ordenado = ordenado.sort_values(
+            by=['_FECHA_ORD', '_ID_ORD'],
+            ascending=[ascending, ascending],
+            na_position='last',
+        )
+    else:
+        ordenado = ordenado.sort_values(
+            by=['_FECHA_ORD'],
+            ascending=[ascending],
+            na_position='last',
+        )
+    return ordenado.drop(columns=['_FECHA_ORD', '_ID_ORD'], errors='ignore')
 @medir_tiempo
 def generar_tabla_registros_recientes(df, usuario_actual):
     """Genera el HTML para la tabla de registros recientes con acciones"""
@@ -384,9 +405,7 @@ def generar_tabla_registros_recientes(df, usuario_actual):
 
     # Mostrar los 10 registros más recientes por fecha, no por orden de SQL.
     try:
-        df_recientes = df.sort_values(
-            by='FECHA', ascending=False, na_position='last'
-        ).head(10)
+        df_recientes = _ordenar_por_fecha(df, ascending=False).head(10)
     except Exception:
         df_recientes = df.head(10)
 
@@ -436,10 +455,10 @@ def generar_tabla_actividades_completa(df, usuario_actual):
     if df.empty:
         return '<tr><td colspan="6" class="text-center text-muted py-5">No se encontraron actividades con los filtros seleccionados</td></tr>'
 
-    # Ordenar por fecha descendente
+    # Ordenar cronológicamente por fecha real (más reciente primero), estable por ID.
     try:
-        df_sorted = df.sort_values(by='FECHA', ascending=False)
-    except:
+        df_sorted = _ordenar_por_fecha(df, ascending=False)
+    except Exception:
         df_sorted = df
 
     html = ""
@@ -517,13 +536,13 @@ def generar_gestion_contrasena(usuario):
             <div class="col-md-4">{actual_html}
               <div class="mb-3">
                 <label class="form-label">Nueva contraseña</label>
-                <input type="password" name="nueva_contrasena" class="form-control" required minlength="6" autocomplete="new-password">
+                <input type="password" name="nueva_contrasena" class="form-control" required minlength="8" autocomplete="new-password" title="Mínimo 8 caracteres, con mayúscula, minúscula y número">
               </div>
             </div>
             <div class="col-md-4">
               <div class="mb-3">
                 <label class="form-label">Confirmar contraseña</label>
-                <input type="password" name="confirmar_contrasena" class="form-control" required minlength="6" autocomplete="new-password">
+                <input type="password" name="confirmar_contrasena" class="form-control" required minlength="8" autocomplete="new-password" title="Mínimo 8 caracteres, con mayúscula, minúscula y número">
               </div>
             </div>
             <div class="col-md-4 d-flex align-items-end">

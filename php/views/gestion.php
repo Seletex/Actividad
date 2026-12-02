@@ -210,7 +210,7 @@ $valor_contrato = function ($clave) use ($contrato) {
                                     <input type="hidden" name="usuario" value="<?php echo e($cuenta); ?>">
                                     <div class="col-6">
                                         <input type="password" name="nueva_contrasena" class="form-control form-control-sm"
-                                               placeholder="Nueva clave" minlength="6" required>
+                                               placeholder="Nueva clave (mín. 8, Aa1)" minlength="8" required title="Mínimo 8 caracteres, con mayúscula, minúscula y número">
                                     </div>
                                     <div class="col-4">
                                         <div class="form-check small mt-1">

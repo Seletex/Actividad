@@ -7,6 +7,10 @@ Lib/
 Scripts/
 pyvenv.cfg
 
+# Bytecode de Python
+__pycache__/
+*.py[cod]
+
 # Bases de datos
 *.db
 *.db-*
