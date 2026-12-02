@@ -3,8 +3,8 @@
 
 # Entornos virtuales de Python
 .venv/
-Lib/
-Scripts/
+/Lib/
+/Scripts/
 pyvenv.cfg
 
 # Bytecode de Python
