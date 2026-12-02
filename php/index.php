@@ -483,7 +483,7 @@ if ($ruta === 'cambiar_contrasena') {
         if ($nueva !== $confirmar) {
             redirigir('cambiar_contrasena', array('error' => 'Las contraseñas no coinciden'));
         }
-        if (largo($nueva) < 6) {
+        if (largo($nueva) < 8) {
             redirigir('cambiar_contrasena', array('error' => 'La contraseña debe tener al menos 8 caracteres e incluir mayúscula, minúscula y número'));
         }
 

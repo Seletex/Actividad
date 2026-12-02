@@ -135,8 +135,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$instalada) {
         if ($usuarioAdmin === '') {
             $usuarioAdmin = 'admin';
         }
-        if (largo($claveAdmin) < 6) {
-            $errores[] = 'La contraseña del administrador debe tener al menos 8 caracteres e incluir mayúscula, minúscula y número.';
+        list($okClave, $msgClave) = validar_politica_contrasena($claveAdmin, $usuarioAdmin);
+        if (!$okClave) {
+            $errores[] = $msgClave;
         }
 
         if (empty($errores)) {
