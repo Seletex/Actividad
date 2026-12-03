@@ -109,12 +109,16 @@ def _normalizar_cumplido(valor):
     """Unifica el cumplimiento en ``Sí``, ``No`` o ``En proceso``."""
     texto = _texto(valor)
     clave = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
+    if "proceso" in clave:
+        return "En proceso"
     if clave in {"si", "s", "cumplido", "cumplida", "resuelto", "resuelta", "ok"}:
+        return "Sí"
+    if re.match(r"^si\b", clave):
         return "Sí"
     if clave in {"no", "n", "pendiente", "sin cumplir", "no cumplido", "no cumplida"}:
         return "No"
-    if "proceso" in clave:
-        return "En proceso"
+    if re.match(r"^no\b", clave):
+        return "No"
     return texto or "No"
 
 

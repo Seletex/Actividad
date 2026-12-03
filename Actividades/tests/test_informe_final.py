@@ -172,6 +172,22 @@ def test_fechas_se_escriben_como_fecha_sin_hora(tmp_path):
     assert celda.number_format == "dd-mmm-yy"
 
 
+def test_normaliza_cumplimiento(tmp_path):
+    df = pd.DataFrame({
+        "TIPO DE ACTIVIDAD": ["1. Impresora"] * 5,
+        "FECHA": [datetime(2026, 6, 1)] * 5,
+        "CUMPLIDO": ["SI", "Sí, cumplido", "En proceso", "NO", "Pendiente"],
+        "USUARIO": ["admin"] * 5,
+    })
+    ws = _generar(tmp_path, df)
+
+    valores = [
+        ws.cell(row=fila, column=7).value
+        for fila in range(8, 13)
+    ]
+    assert valores == ["Sí", "Sí", "En proceso", "No", "No"]
+
+
 def test_una_sola_actividad_no_pierde_el_bloque_de_firmas(tmp_path):
     ws = _generar(tmp_path, _dataframe(
         ["Solo una actividad"], [datetime(2026, 5, 1)]
