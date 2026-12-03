@@ -1,9 +1,9 @@
-"""Pruebas del Informe Final (resumen de actividades en Excel).
+"""Pruebas del Informe Final detallado de actividades.
 
-Cubren los defectos detectados al verificar el reporte:
-- el objeto y el supervisor se confundían con el número de contrato;
-- el bloque de firmas se perdía al insertar las filas de la tabla;
-- las variantes de una misma actividad aparecían en filas separadas.
+El formato esperado es el del archivo institucional
+``INFORME DE ACTIVIDADES - FINAL.xlsx``: una fila por registro, agrupada por
+actividad y con subtotales ``ACTIVIDADES: N`` en lugar de una columna de
+cantidades.
 """
 
 from datetime import datetime
@@ -21,6 +21,14 @@ CONTRATO = {
     "cedula": "123456789",
     "supervisor": "CARLOS SUPERVISOR",
 }
+
+ETIQUETAS_FIRMA = (
+    "Fecha de informe:",
+    "Elaborado por:",
+    "Contratista",
+    "Vo Bo:",
+    "Supervisor contrato",
+)
 
 
 def _dataframe(actividades, fechas):
@@ -40,6 +48,23 @@ def _generar(tmp_path, df, usuario=None):
     return openpyxl.load_workbook(salida).active
 
 
+def _valor(ws, fila, columna=1):
+    return str(ws.cell(row=fila, column=columna).value or "").strip()
+
+
+def _filas_con(ws, predijo):
+    return [
+        fila for fila in range(1, ws.max_row + 1)
+        if predijo(_valor(ws, fila))
+    ]
+
+
+def _etiqueta_en(ws, etiqueta):
+    filas = _filas_con(ws, lambda valor: valor.startswith(etiqueta))
+    assert filas, f"No se encontró la etiqueta {etiqueta!r}"
+    return filas[0]
+
+
 def test_llena_contrato_y_conserva_firmas(tmp_path):
     ws = _generar(tmp_path, _dataframe(
         ["Soporte Técnico", "Mantenimiento", "Red"],
@@ -50,28 +75,18 @@ def test_llena_contrato_y_conserva_firmas(tmp_path):
     assert ws["C3"].value.upper() == CONTRATO["objeto"].upper()
     assert ws["C4"].value == CONTRATO["nombre"]
     assert ws["C5"].value == CONTRATO["cedula"]
-    assert ws["C6"].value == "05/01/2026 al 15/03/2026"
+    assert ws["C6"].value == "5 de Enero de 2026 al 15 de Marzo de 2026"
+    assert ws.title == "Informe Marzo 26"
 
-    # La tabla no debe sobrescribir la fecha de informe ni las firmas.
-    etiquetas = {
-        str(ws.cell(row=fila, column=1).value).strip(): fila
-        for fila in range(1, ws.max_row + 1)
-        if ws.cell(row=fila, column=1).value
-    }
-    assert "Fecha de informe:" in etiquetas
-    assert "Elaborado por:" in etiquetas
-    assert "Vo Bo:" in etiquetas
-    assert "Supervisor contrato" in etiquetas
+    for etiqueta in ETIQUETAS_FIRMA:
+        assert _etiqueta_en(ws, etiqueta) is not None
 
-    fila_elaborado = etiquetas["Elaborado por:"]
-    fila_vobo = etiquetas["Vo Bo:"]
-    fila_supervisor = etiquetas["Supervisor contrato"]
+    fila_elaborado = _etiqueta_en(ws, "Elaborado por:")
+    fila_vobo = _etiqueta_en(ws, "Vo Bo:")
     assert ws.cell(row=fila_elaborado, column=2).value == CONTRATO["nombre"]
     assert ws.cell(row=fila_vobo, column=2).value == CONTRATO["supervisor"]
-    assert ws.cell(row=fila_supervisor, column=2).value is None
 
-    # El nombre del supervisor solo debe aparecer una vez (en "Vo Bo"),
-    # no repetido en la zona de firma.
+    # El nombre del supervisor solo debe aparecer una vez (en "Vo Bo").
     apariciones = [
         c.coordinate
         for fila in ws.iter_rows()
@@ -81,46 +96,80 @@ def test_llena_contrato_y_conserva_firmas(tmp_path):
     assert len(apariciones) == 1
 
 
-def test_total_y_una_fila_por_actividad(tmp_path):
+def test_detalle_una_fila_por_registro_y_subtotales(tmp_path):
     ws = _generar(tmp_path, _dataframe(
-        ["Soporte Técnico", "Soporte Técnico", "Mantenimiento"],
+        ["1. Soporte Técnico", "1. Soporte Técnico", "2. Mantenimiento"],
         [datetime(2026, 1, 5), datetime(2026, 1, 6), datetime(2026, 1, 7)],
     ))
 
-    total_fila = None
-    for fila in range(8, ws.max_row + 1):
-        if str(ws.cell(row=fila, column=1).value or "").startswith("TOTAL GENERAL"):
-            total_fila = fila
-            break
-    assert total_fila is not None
-    assert ws.cell(row=total_fila, column=8).value == 3
+    subtotales = _filas_con(ws, lambda v: v.startswith("ACTIVIDADES:"))
+    totales = _filas_con(ws, lambda v: v.startswith("TOTAL ACTIVIDADES:"))
 
-    filas_actividad = [
-        fila for fila in range(8, total_fila)
-        if ws.cell(row=fila, column=1).value
+    assert [ws.cell(row=fila, column=1).value for fila in subtotales] == [
+        "ACTIVIDADES: 2",
+        "ACTIVIDADES: 1",
     ]
-    assert len(filas_actividad) == 2
-    assert ws.cell(row=8, column=8).value == 2
+    assert len(totales) == 1
+    assert ws.cell(row=totales[0], column=1).value == "TOTAL ACTIVIDADES: 3"
+
+    # Tres filas de detalle: una por cada registro.
+    filas_detalle = [
+        fila for fila in range(8, totales[0])
+        if _valor(ws, fila)
+        and not _valor(ws, fila).startswith("ACTIVIDADES:")
+    ]
+    assert len(filas_detalle) == 3
+
+    # El formato nuevo no debe incluir una columna de cantidad.
+    encabezados = {
+        str(c.value).upper()
+        for fila in ws.iter_rows()
+        for c in fila
+        if c.value
+    }
+    assert "CANTIDAD" not in encabezados
 
 
-def test_agrupa_variantes_de_la_misma_actividad(tmp_path):
+def test_agrupa_variantes_y_normaliza_numeral(tmp_path):
     ws = _generar(tmp_path, _dataframe(
-        ["Soporte Técnico", "1. Soporte Tecnico", "  SOPORTE   TÉCNICO ", "Red"],
-        [datetime(2026, 1, 5), datetime(2026, 1, 6), datetime(2026, 1, 7), datetime(2026, 1, 8)],
+        [
+            "Soporte Técnico",
+            "1. Soporte Tecnico",
+            "  SOPORTE   TÉCNICO ",
+            "2.\tRed (Internet o carpetas compartidas)",
+        ],
+        [
+            datetime(2026, 1, 5),
+            datetime(2026, 1, 6),
+            datetime(2026, 1, 7),
+            datetime(2026, 1, 8),
+        ],
     ))
 
-    resumen = {}
-    for fila in range(8, ws.max_row + 1):
-        actividad = ws.cell(row=fila, column=1).value
-        cantidad = ws.cell(row=fila, column=8).value
-        if actividad and str(actividad).startswith("TOTAL GENERAL"):
-            break
-        if actividad:
-            resumen[str(actividad)] = cantidad
+    subtotales = _filas_con(ws, lambda v: v.startswith("ACTIVIDADES:"))
+    valores = [ws.cell(row=fila, column=1).value for fila in subtotales]
+    assert valores == ["ACTIVIDADES: 3", "ACTIVIDADES: 1"]
 
-    assert len(resumen) == 2
-    assert sum(resumen.values()) == 4
-    assert max(resumen.values()) == 3
+    totales = _filas_con(ws, lambda v: v.startswith("TOTAL ACTIVIDADES:"))
+    assert ws.cell(row=totales[0], column=1).value == "TOTAL ACTIVIDADES: 4"
+
+    etiquetas = {
+        _valor(ws, fila)
+        for fila in range(8, totales[0])
+        if _valor(ws, fila) and not _valor(ws, fila).startswith("ACTIVIDADES:")
+    }
+    assert "1. Soporte Tecnico" in etiquetas
+    assert "2. Red (Internet o carpetas compartidas)" in etiquetas
+
+
+def test_fechas_se_escriben_como_fecha_sin_hora(tmp_path):
+    ws = _generar(tmp_path, _dataframe(
+        ["Impresora"], [datetime(2026, 5, 1, 8, 30, 15)]
+    ))
+
+    celda = ws.cell(row=8, column=2)
+    assert celda.value == datetime(2026, 5, 1)
+    assert celda.number_format == "dd-mmm-yy"
 
 
 def test_una_sola_actividad_no_pierde_el_bloque_de_firmas(tmp_path):
@@ -132,10 +181,9 @@ def test_una_sola_actividad_no_pierde_el_bloque_de_firmas(tmp_path):
         str(ws.cell(row=fila, column=1).value or "").strip()
         for fila in range(1, ws.max_row + 1)
     ]
-    assert "Fecha de informe:" in valores
-    assert "Elaborado por:" in valores
-    assert "Vo Bo:" in valores
-    assert "Supervisor contrato" in valores
+    for etiqueta in ETIQUETAS_FIRMA:
+        assert any(valor.startswith(etiqueta) for valor in valores)
+    assert _valor(ws, ws.max_row) == "Supervisor contrato"
 
 
 def test_dataframe_vacio_devuelve_false(tmp_path):
@@ -193,10 +241,5 @@ def test_ruta_exportar_genera_el_informe_final(
     assert ws["C3"].value.upper() == "OBJETO DE PRUEBA"
     assert ws["C4"].value == "PERSONA DE PRUEBA"
 
-    total = None
-    for fila in range(8, ws.max_row + 1):
-        if str(ws.cell(row=fila, column=1).value or "").startswith("TOTAL GENERAL"):
-            total = ws.cell(row=fila, column=8).value
-            break
-    assert total == 2
-
+    total = _etiqueta_en(ws, "TOTAL ACTIVIDADES:")
+    assert ws.cell(row=total, column=1).value == "TOTAL ACTIVIDADES: 2"

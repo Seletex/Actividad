@@ -1,318 +1,497 @@
+"""Generación del Informe Final de actividades.
+
+El informe reproduce el formato del archivo institucional
+``INFORME DE ACTIVIDADES - FINAL.xlsx``:
+
+- cabecera con los datos del contrato;
+- una fila por cada actividad registrada (no un resumen de cantidades);
+- el texto de la actividad conserva su numeral (1., 2., 3. ...);
+- un subtotal ``ACTIVIDADES: N`` al terminar cada grupo de actividad;
+- un ``TOTAL ACTIVIDADES: N`` al final;
+- bloque de firmas (fecha de informe, contratista, Vo Bo y supervisor).
+
+Se usa la plantilla ``INFORME DE ACTIVIDADES - copia.xlsx`` para conservar
+el diseño institucional (logos, anchos, combinaciones y bordes).
+"""
+
 import os
 import re
-import pandas as pd
-import openpyxl
-import copy
-from datetime import datetime
-from config import TEMPLATE_INFORME_FINAL, logger
 import unicodedata
+from collections import Counter
+from datetime import datetime
+
+import openpyxl
+import pandas as pd
+from openpyxl.styles import Alignment, Border, Font, Side
+
+from config import TEMPLATE_EXCEL, logger
+from export_service import _neutralizar_formula
 from utils import medir_tiempo
-from export_service import _neutralizar_formula, _rango_fechas_texto
+
+
+MESES_ES = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+]
+
+COLUMNAS_DETALLE = [
+    "TIPO DE ACTIVIDAD",
+    "FECHA",
+    "DEPENDENCIA",
+    "SOLICITANTE",
+    "TIPO DE SOLICITUD",
+    "MEDIO DE SOLICITUD",
+    "CUMPLIDO",
+    "FECHA ATENCIÓN",
+    "OBSERVACIONES",
+]
+
+# Anchos tomados del archivo institucional final.
+ANCHOS_COLUMNAS = {
+    "A": 37.86,
+    "B": 9.86,
+    "C": 12.14,
+    "D": 15.43,
+    "E": 14.71,
+    "F": 15.14,
+    "G": 10.86,
+    "H": 11.71,
+    "I": 62.0,
+}
+
+_BORDE_FINO = Border(
+    left=Side(style="thin", color="FF000000"),
+    right=Side(style="thin", color="FF000000"),
+    top=Side(style="thin", color="FF000000"),
+    bottom=Side(style="thin", color="FF000000"),
+)
+
+
+def _texto(valor):
+    """Convierte un valor de la base en texto limpio de una sola línea."""
+    if valor is None:
+        return ""
+    try:
+        if pd.isna(valor):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    texto = str(valor).replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def _clave_actividad(valor):
+    """Clave para agrupar variantes de una misma actividad.
+
+    Ignora el numeral inicial, mayúsculas, tildes y espacios repetidos.
+    """
+    texto = _texto(valor).lower()
+    texto = unicodedata.normalize("NFKD", texto)
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = re.sub(r"^\s*\d+\s*[\.\)\-]\s*", "", texto)
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def _numeral_actividad(valor):
+    """Número del numeral inicial de la actividad (1., 2., 3. ...)."""
+    coincidencia = re.match(r"^\s*(\d+)\s*[\.\)\-]", _texto(valor))
+    return int(coincidencia.group(1)) if coincidencia else 9999
+
+
+def _etiqueta_actividad(valor):
+    """Texto de la actividad con el numeral normalizado (``1. Texto``)."""
+    texto = _texto(valor)
+    texto = re.sub(r"^(\d+)\s*[\.\)\-]\s*", r"\1. ", texto)
+    return texto
+
+
+def _normalizar_cumplido(valor):
+    """Unifica el cumplimiento en ``Sí``, ``No`` o ``En proceso``."""
+    texto = _texto(valor)
+    clave = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
+    if clave in {"si", "s", "cumplido", "cumplida", "resuelto", "resuelta", "ok"}:
+        return "Sí"
+    if clave in {"no", "n", "pendiente", "sin cumplir", "no cumplido", "no cumplida"}:
+        return "No"
+    if "proceso" in clave:
+        return "En proceso"
+    return texto or "No"
+
+
+def _fecha_excel(valor):
+    """Devuelve una fecha de Excel (sin hora) o el texto si no se puede leer."""
+    if valor is None:
+        return None
+    try:
+        if pd.isna(valor):
+            return None
+    except (TypeError, ValueError):
+        pass
+    if isinstance(valor, str) and not valor.strip():
+        return None
+    # Las fechas ISO (2026-09-01) no deben interpretarse con día primero; las
+    # fechas colombianas (05/01/2026) sí.
+    if isinstance(valor, str) and re.match(r"^\s*\d{4}-\d{2}-\d{2}", valor):
+        fecha = pd.to_datetime(valor, errors="coerce")
+    else:
+        fecha = pd.to_datetime(valor, errors="coerce", dayfirst=True)
+    if pd.isna(fecha):
+        return _texto(valor)
+    return fecha.normalize().to_pydatetime()
+
+
+def _serie_fechas(serie):
+    """Convierte una columna de fechas sin mezclar formatos ISO y colombianos."""
+    try:
+        if pd.api.types.is_datetime64_any_dtype(serie):
+            return pd.to_datetime(serie, errors="coerce")
+        muestra = serie.dropna().astype(str)
+        if not muestra.empty and muestra.str.match(r"^\s*\d{4}-\d{2}-\d{2}").all():
+            return pd.to_datetime(serie, errors="coerce")
+        return pd.to_datetime(serie, errors="coerce", dayfirst=True)
+    except (TypeError, ValueError):
+        return pd.Series(pd.NaT, index=serie.index)
+
+
+def _columna_fecha(df):
+    for columna in ("_FECHA_FILTRO", "FECHA ATENCIÓN", "FECHA"):
+        if columna in df.columns:
+            return columna
+    return None
+
+
+def _rango_fechas_largo(df):
+    """Rango en el formato ``22 de Noviembre de 2025 al 22 de Diciembre de 2025``."""
+    columna = _columna_fecha(df)
+    if not columna or df.empty:
+        return "N/A"
+    fechas = _serie_fechas(df[columna]).dropna()
+    if fechas.empty:
+        return "N/A"
+
+    def _fecha_larga(fecha):
+        return f"{fecha.day} de {MESES_ES[fecha.month - 1]} de {fecha.year}"
+
+    minima = fechas.min().date()
+    maxima = fechas.max().date()
+    if minima == maxima:
+        return _fecha_larga(minima)
+    return f"{_fecha_larga(minima)} al {_fecha_larga(maxima)}"
+
+
+def _mes_informe(df):
+    """Mes y año que se escriben en ``Fecha de informe``."""
+    columna = _columna_fecha(df)
+    if columna:
+        fechas = _serie_fechas(df[columna]).dropna()
+        if not fechas.empty:
+            fecha = fechas.max()
+            return f"{MESES_ES[fecha.month - 1]} {fecha.year}"
+    hoy = datetime.now()
+    return f"{MESES_ES[hoy.month - 1]} {hoy.year}"
+
+
+def _titulo_hoja(df):
+    """Nombre de la hoja como en el archivo modelo: ``Informe Noviembre 25``."""
+    columna = _columna_fecha(df)
+    if columna:
+        fechas = _serie_fechas(df[columna]).dropna()
+        if not fechas.empty:
+            fecha = fechas.max()
+            return f"Informe {MESES_ES[fecha.month - 1]} {fecha.year % 100:02d}"
+    hoy = datetime.now()
+    return f"Informe {MESES_ES[hoy.month - 1]} {hoy.year % 100:02d}"
+
+
+def _etiqueta_grupo(subconjunto):
+    """Elige la etiqueta más representativa del grupo, conservando el numeral."""
+    etiquetas = [e for e in subconjunto["_ACT_ETIQUETA"].tolist() if e]
+    if not etiquetas:
+        return ""
+    conteo = Counter(etiquetas)
+
+    def _prioridad(etiqueta):
+        tiene_numeral = 1 if re.match(r"^\d+\.\s", etiqueta) else 0
+        return (tiene_numeral, conteo[etiqueta], -len(etiqueta))
+
+    return max(conteo, key=_prioridad)
+
+
+def _cargar_plantilla():
+    """Carga la plantilla institucional y devuelve el libro abierto."""
+    rutas = [
+        TEMPLATE_EXCEL,
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "INFORME DE ACTIVIDADES - copia.xlsx"),
+        os.path.join(os.getcwd(), "INFORME DE ACTIVIDADES - copia.xlsx"),
+    ]
+    for ruta in rutas:
+        if ruta and os.path.exists(ruta):
+            return openpyxl.load_workbook(ruta)
+    raise FileNotFoundError("No se encontró la plantilla del informe de actividades")
+
+
+def _escribir_encabezado(ws, df, contrato_data):
+    """Completa los datos del contrato en las filas 2 a 6."""
+    contrato = contrato_data or {}
+
+    def _valor(clave):
+        return _neutralizar_formula(_texto(contrato.get(clave)).upper())
+
+    ws["C2"] = _valor("nro")
+    ws["C3"] = _valor("objeto")
+    ws["C4"] = _valor("nombre")
+    ws["C5"] = _neutralizar_formula(_texto(contrato.get("cedula")))
+    ws["C6"] = _rango_fechas_largo(df)
+
+    # La cédula se conserva como texto para no perder ceros iniciales.
+    ws["C5"].number_format = "@"
+
+
+def _preparar_filas(df):
+    """Normaliza el DataFrame y devuelve los grupos en orden contractual."""
+    trabajo = df.copy()
+    total = len(trabajo)
+
+    if "TIPO DE ACTIVIDAD" in trabajo.columns:
+        actividades = trabajo["TIPO DE ACTIVIDAD"]
+    else:
+        actividades = pd.Series([""] * total, index=trabajo.index)
+    trabajo["_ACT_CLAVE"] = actividades.map(_clave_actividad)
+    trabajo["_ACT_NUM"] = actividades.map(_numeral_actividad)
+    trabajo["_ACT_ETIQUETA"] = actividades.map(_etiqueta_actividad)
+
+    columna_fecha = _columna_fecha(trabajo)
+    if columna_fecha:
+        trabajo["_FECHA_DT"] = _serie_fechas(trabajo[columna_fecha])
+    else:
+        trabajo["_FECHA_DT"] = pd.NaT
+    trabajo["_ORDEN"] = pd.to_numeric(
+        trabajo["ID"] if "ID" in trabajo.columns else pd.Series([0] * total, index=trabajo.index),
+        errors="coerce",
+    ).fillna(0)
+
+    trabajo = trabajo.sort_values(
+        by=["_ACT_NUM", "_ACT_CLAVE", "_FECHA_DT", "_ORDEN"],
+        na_position="last",
+        kind="stable",
+    )
+
+    grupos = []
+    for clave, subconjunto in trabajo.groupby("_ACT_CLAVE", sort=False):
+        if not clave:
+            continue
+        subconjunto = subconjunto.sort_values(
+            by=["_FECHA_DT", "_ORDEN"], na_position="last", kind="stable"
+        )
+        grupos.append((clave, subconjunto))
+    return grupos
+
+
+def _estilo_dato(celda, columna):
+    """Aplica el estilo de las filas de detalle del archivo institucional."""
+    celda.border = _BORDE_FINO
+    celda.font = Font(name="Calibri", size=11)
+    if columna == 1:
+        celda.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    else:
+        celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+
+def _estilo_fila_resumen(celda, columna, total=False):
+    celda.border = _BORDE_FINO
+    celda.font = Font(
+        name="Arial" if total else "Calibri",
+        size=10,
+        bold=(total or columna == 1),
+    )
+    celda.alignment = Alignment(
+        horizontal="center" if total else ("left" if columna == 1 else "center"),
+        vertical="center",
+        wrap_text=True,
+    )
+
 
 @medir_tiempo
 def generar_informe_final_resumen(df, output_path, contrato_data=None, usuario=None):
-    """
-    Versión v6.7: Genera el Informe Final con filtro por usuario y precisión absoluta.
-    df: DataFrame con todos los registros (será filtrado por usuario)
-    contrato_data: dict con info del contrato
-    usuario: El usuario dueño del reporte (para filtrar actividades admin)
+    """Genera el Informe Final detallado de actividades.
+
+    ``df`` debe traer las columnas de :data:`COLUMNAS_DETALLE` (las mismas que
+    entrega ``cargar_registros``). El resultado se guarda en ``output_path``.
     """
     try:
-        import openpyxl
-        from config import TEMPLATE_INFORME_FINAL, logger
+        logger.info(f"Generando Informe Final detallado. Registros iniciales: {len(df)}")
 
-        logger.info(f"Generando Informe Final Concentrado. Registros iniciales: {len(df)}")
-
-        if df.empty:
+        if df is None or df.empty:
             logger.warning("Generar Informe Final: DataFrame vacío")
             return False
 
-        # --- FILTRO POR USUARIO (v6.7) ---
-        if usuario:
-            # Si el usuario NO es admin, solo ver sus registros.
-            # Si es admin, puede ver todo o se filtra por un usuario específico pasado aquí.
-            df = df[df['USUARIO'] == usuario].copy()
+        # --- FILTRO POR USUARIO ---
+        if usuario and "USUARIO" in df.columns:
+            df = df[df["USUARIO"] == usuario].copy()
             logger.info(f"Reporte Final: Filtrado para usuario '{usuario}'. Registros: {len(df)}")
-        
+
         if df.empty:
-            logger.warning(f"Reporte Final: No hay registros para el usuario '{usuario}' después de filtrar.")
+            logger.warning(f"Reporte Final: No hay registros para el usuario '{usuario}'.")
             return False
 
-        if not os.path.exists(TEMPLATE_INFORME_FINAL):
-            logger.error(f"Plantilla no encontrada: {TEMPLATE_INFORME_FINAL}")
+        grupos = _preparar_filas(df)
+        if not grupos:
+            logger.warning("Reporte Final: no hay actividades válidas para el informe.")
             return False
 
-        # Obtener datos de contrato
-        if contrato_data is None:
-            try:
-                from database import obtener_configuracion_usuario
-                cfg = obtener_configuracion_usuario('admin') or {}
-                contrato_data = cfg.get('datos_contrato', {}) if isinstance(cfg, dict) else {}
-            except Exception:
-                contrato_data = {}
+        total_registros = sum(len(subconjunto) for _, subconjunto in grupos)
+        cantidad_grupos = len(grupos)
 
-        wb = openpyxl.load_workbook(TEMPLATE_INFORME_FINAL)
+        wb = _cargar_plantilla()
         ws = wb.active
-        
-        # 1. Agrupar y contar actividades. Se agrupa por una clave normalizada
-        # (sin numeración, mayúsculas, tildes ni espacios repetidos) para que
-        # variantes de la misma actividad no aparezcan como filas separadas.
-        if 'TIPO DE ACTIVIDAD' in df.columns:
-            def _clave_actividad(valor):
-                texto = '' if valor is None else str(valor)
-                texto = texto.strip().lower()
-                texto = unicodedata.normalize('NFKD', texto)
-                texto = ''.join(ch for ch in texto if not unicodedata.combining(ch))
-                texto = re.sub(r'^[0-9]+[\.\)\-\s\t]+', '', texto)
-                texto = re.sub(r'\s+', ' ', texto).strip()
-                return texto
 
-            grupos = {}
-            orden = []
-            for valor in df['TIPO DE ACTIVIDAD']:
-                clave = _clave_actividad(valor)
-                if not clave:
-                    continue
-                if clave not in grupos:
-                    grupos[clave] = {'cantidad': 0, 'nombres': []}
-                    orden.append(clave)
-                grupos[clave]['cantidad'] += 1
-                nombre = _neutralizar_formula(valor).strip()
-                if nombre:
-                    grupos[clave]['nombres'].append(nombre)
+        # Datos del contrato en la cabecera.
+        _escribir_encabezado(ws, df, contrato_data)
 
-            filas = []
-            for clave in orden:
-                datos = grupos[clave]
-                nombres = datos['nombres'] or ['']
-                # Preferir el nombre sin numeración y, en empate, el más corto.
-                nombre = min(
-                    nombres,
-                    key=lambda n: (bool(re.match(r'^\s*\d+\s*[.)-]\s*', n)), len(n)),
+        # --- PRESERVAR EL BLOQUE DE FIRMAS ---
+        fila_firma = 9
+        for fila in range(8, min(ws.max_row, 30) + 1):
+            valor = _texto(ws.cell(row=fila, column=1).value)
+            if "fecha de informe" in valor.lower():
+                fila_firma = fila
+                break
+
+        firmas_merges = []
+        firmas_alturas = {}
+        for rango in list(ws.merged_cells.ranges):
+            if rango.min_row >= fila_firma:
+                firmas_merges.append(
+                    (rango.min_row, rango.min_col, rango.max_row, rango.max_col)
                 )
-                filas.append((nombre, datos['cantidad']))
-            resumen = pd.DataFrame(filas, columns=['Actividad', 'Cantidad'])
-            resumen = resumen.sort_values('Cantidad', ascending=False, kind='stable').reset_index(drop=True)
-        else:
-            resumen = pd.DataFrame(columns=['Actividad', 'Cantidad'])
-
-        # 2. Reemplazo de placeholders y Smart Fill (v6 Definitive)
-        def _get_primary_cell(sheet, cell):
-            for m_range in sheet.merged_cells.ranges:
-                if cell.coordinate in m_range:
-                    return sheet.cell(row=m_range.min_row, column=m_range.min_col)
-            return cell
-
-        def _build_contrato_values(df, contrato_data, usuario=None):
-            vals = {}
-            n_ = lambda x: _neutralizar_formula((contrato_data.get(x) or '').upper()) if contrato_data else ''
-            vals['NRO_CONTRATO'] = n_('nro')
-            vals['OBJETO'] = n_('objeto')
-            vals['NOMBRE_CONTRATISTA'] = n_('nombre') or (usuario.upper() if usuario else '')
-            vals['ELABORADO_POR'] = vals['NOMBRE_CONTRATISTA']
-            vals['CEDULA'] = n_('cedula')
-            vals['SUPERVISOR'] = n_('supervisor')
-            
-            # Fechas (v6.6)
-            hoy = datetime.now()
-            vals['FECHA_HOY'] = hoy.strftime('%d/%m/%Y')
-            
-            rango = _rango_fechas_texto(df, vacio='N/A')
-            vals['RANGO_FECHAS'] = rango
-            return vals
-
-        contrato_values = _build_contrato_values(df, contrato_data, usuario)
-        
-        def _normalize(s):
-            s = str(s).strip().upper()
-            # Eliminar tildes y caracteres especiales (puntos, dos puntos, etc.)
-            s = ''.join(c for c in unicodedata.normalize('NFD', s) if unicodedata.category(c) != 'Mn')
-            return ''.join(c for c in s if c.isalnum())
-
-        # Mapa de etiquetas preciso y normalizado. Evitar etiquetas genéricas
-        # como "CONTRATO" o "CONTRATISTA": hacían que el objeto y el supervisor
-        # se confundieran con el número de contrato.
-        label_map_norm = {
-            "NRO_CONTRATO": ["NOCONVENIOOCONTRATO", "NCONVENIOOCONTRATO", "NROCONVENIOOCONTRATO", "NOCONTRATO", "NCONTRATO", "NROCONTRATO", "NRODECONTRATO"],
-            "OBJETO": ["OBJETODELCONTRATO", "OBJETO"],
-            "NOMBRE_CONTRATISTA": ["NOMBREDELCONTRATISTA", "NOMBRECONTRATISTA"],
-            "CEDULA": ["NODEIDENTIFICACION", "NRODEIDENTIFICACION", "CEDULA", "NIT", "IDENTIFICACION"],
-            "RANGO_FECHAS": ["FECHADEACTIVIDADES", "RANGODEFECHAS"],
-            "FECHA_HOY": ["FECHADEINFORME", "FECHADEINFOR"],
-            "ELABORADO_POR": ["ELABORADOPOR"],
-            "SUPERVISOR": ["VOB", "VISTOBUENO", "SUPERVISORCONTRATO", "SUPERVISOR"]
-        }
-
-        filled_coords = set()
-        # Un mismo dato se escribe una sola vez. Así la etiqueta
-        # "Supervisor contrato" (que está bajo la firma) no vuelve a escribir
-        # el nombre en la zona de firma después de llenar "Vo Bo:".
-        used_keys = set()
-        
-        # Fase 1: Placeholders
-        for row in ws.iter_rows(min_row=1, max_row=min(ws.max_row, 50), min_col=1, max_col=ws.max_column):
-            for cell in row:
-                val = str(cell.value) if cell.value else ""
-                if '{{' in val and '}}' in val:
-                    primary = _get_primary_cell(ws, cell)
-                    new_val = str(primary.value)
-                    for k, v in contrato_values.items():
-                        if '{{' + k + '}}' in new_val:
-                            new_val = new_val.replace('{{' + k + '}}', v)
-                            filled_coords.add(primary.coordinate)
-                            logger.info(f"PH REPLACEMENT: {k} en {primary.coordinate}")
-                    primary.value = new_val
-
-        # Fase 2: Smart Fill (v6.6 Aggressive Date Overwrite)
-        for row in ws.iter_rows(min_row=1, max_row=min(ws.max_row, 50), min_col=1, max_col=ws.max_column):
-            for cell in row:
-                if not cell.value or isinstance(cell.value, (int, float)):
-                    continue
-                primary_actual = _get_primary_cell(ws, cell)
-                if primary_actual.coordinate in filled_coords:
-                    continue
-                val_norm = _normalize(cell.value)
-                if not val_norm:
-                    continue
-
-                # Elegir la etiqueta MÁS ESPECÍFICA (la más larga) para evitar
-                # que "OBJETO DEL CONTRATO" o "SUPERVISOR CONTRATO" se
-                # confundan con la etiqueta del número de contrato.
-                mejor_key = None
-                mejor_largo = -1
-                for key, labels in label_map_norm.items():
-                    for lbl in labels:
-                        if lbl and lbl in val_norm and len(lbl) > mejor_largo:
-                            mejor_key = key
-                            mejor_largo = len(lbl)
-
-                if mejor_key:
-                    key = mejor_key
-                    if key in used_keys:
-                        continue
-                    label_primary = _get_primary_cell(ws, cell)
-                    for c_off in range(1, 6):
-                        neighbor = ws.cell(row=cell.row, column=cell.column + c_off)
-                        neighbor_primary = _get_primary_cell(ws, neighbor)
-
-                        if neighbor_primary.coordinate != label_primary.coordinate:
-                            n_val = str(neighbor_primary.value or "").upper()
-                            if neighbor_primary.coordinate not in filled_coords:
-                                # Overwrite keywords for dates (v6.6)
-                                meses = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO",
-                                        "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"]
-                                keywords = ["NOMBRE", "---", "FIRMA", "IDENTIFICA", "JOHNATAN", "FELIPE",
-                                           "ALFONSO", "2025", "2024", "2023", "CONTRATO", "PRESTACION", "SERVICIOS", "1040"]
-                                keywords.extend(meses)
-
-                                if not n_val or any(x in n_val for x in keywords):
-                                    neighbor_primary.value = contrato_values[key]
-                                    filled_coords.add(neighbor_primary.coordinate)
-                                    used_keys.add(key)
-                                    logger.info(f"SMART FILL v6.6: {key} en {neighbor_primary.coordinate} (vía label '{val_norm}')")
-                                    break
-                    if any(c in filled_coords for c in [ws.cell(row=cell.row, column=cell.column + i).coordinate for i in range(1, 6)]):
-                        continue
-
-        # 3. Guardar diseño de tabla (Fila 7)
-        header_styles = []
-        row7_merges = []
-        for col in range(1, 11):
-            c = ws.cell(row=7, column=col)
-            if hasattr(c, '_style'):
-                header_styles.append(c._style)
-            else:
-                header_styles.append(None)
-        for m_range in list(ws.merged_cells.ranges):
-            if m_range.min_row == 7 and m_range.max_row == 7:
-                row7_merges.append((m_range.min_col, m_range.max_col))
-        if not row7_merges: row7_merges = [(1, 7), (8, 10)]
-
-        # 4. Limpiar TODA la zona a partir de fila 8, conservando la
-        # información de las fusiones y alturas del bloque de firmas para
-        # reconstruirlo.
-        signature_merges = []
-        signature_heights = {}
-        for row_idx in range(8, ws.max_row + 1):
-            altura = ws.row_dimensions[row_idx].height
+                try:
+                    ws.unmerge_cells(str(rango))
+                except Exception:
+                    pass
+        for fila in range(fila_firma, min(ws.max_row, fila_firma + 5) + 1):
+            altura = ws.row_dimensions[fila].height
             if altura is not None:
-                signature_heights[row_idx] = altura
-        for m_range in list(ws.merged_cells.ranges):
-            if m_range.min_row >= 8:
-                signature_merges.append((m_range.min_row, m_range.min_col, m_range.max_row, m_range.max_col))
-                try: ws.unmerge_cells(str(m_range))
-                except Exception: pass
+                firmas_alturas[fila] = altura
 
-        # 5. Insertar filas: una por actividad + una para el total + una en
-        # blanco antes del bloque de firmas. Así no se sobrescribe la fecha de
-        # informe ni las firmas de la plantilla.
-        rows_to_insert = len(resumen)
-        start_row = 8
-        insert_amount = rows_to_insert + 2
-        ws.insert_rows(start_row, amount=insert_amount)
+        # --- INSERTAR FILAS ---
+        # Una fila por registro + una fila de subtotal por grupo. La fila 8
+        # original de la plantilla queda disponible para el TOTAL ACTIVIDADES.
+        filas_insertar = total_registros + cantidad_grupos
+        ws.insert_rows(8, amount=filas_insertar)
 
-        # Las alturas de fila no se desplazan con insert_rows: limpiar el área
-        # insertada y reasignar las alturas originales al bloque de firmas.
-        for row_idx in range(8, 8 + insert_amount):
-            ws.row_dimensions[row_idx].height = None
-        for row_idx, altura in signature_heights.items():
-            ws.row_dimensions[row_idx + insert_amount].height = altura
-
-        header_height = ws.row_dimensions[7].height
-
-        # 6. Escribir Datos y Replicar Estructura EXACTA
-        current_row = 8
-        for _, r in resumen.iterrows():
-            ws.cell(row=current_row, column=1, value=_neutralizar_formula(r['Actividad']))
-            ws.cell(row=current_row, column=8, value=r['Cantidad'])
-            if header_height is not None:
-                ws.row_dimensions[current_row].height = header_height
-            for min_c, max_c in row7_merges:
-                if min_c != max_c:
-                    try: ws.merge_cells(start_row=current_row, start_column=min_c, end_row=current_row, end_column=max_c)
-                    except Exception: pass
-            for c in range(1, 11):
-                cell = ws.cell(row=current_row, column=c)
-                style_id = header_styles[c-1]
-                if style_id is not None:
-                    cell._style = style_id
-                if c >= 8: cell.alignment = openpyxl.styles.Alignment(horizontal='center', vertical='center')
-            current_row += 1
-            
-        # 7. Total General
-        ws.cell(row=current_row, column=1, value="TOTAL GENERAL DE ACTIVIDADES:")
-        ws.cell(row=current_row, column=8, value=resumen['Cantidad'].sum())
-        if header_height is not None:
-            ws.row_dimensions[current_row].height = header_height
-        for min_c, max_c in row7_merges:
-            if min_c != max_c:
-                try: ws.merge_cells(start_row=current_row, start_column=min_c, end_row=current_row, end_column=max_c)
-                except Exception: pass
-        for c in range(1, 11):
-            cell = ws.cell(row=current_row, column=c)
-            style_id = header_styles[c-1]
-            if style_id is not None:
-                cell._style = style_id
-            if c >= 8: cell.alignment = openpyxl.styles.Alignment(horizontal='center', vertical='center')
-            
-        ws.cell(row=current_row, column=1).font = openpyxl.styles.Font(bold=True)
-        ws.cell(row=current_row, column=8).font = openpyxl.styles.Font(bold=True)
-
-        # 8. Restaurar las fusiones del bloque de firmas (fecha de informe,
-        # elaborado por, Vo Bo y supervisor) en su nueva posición.
-        for min_row, min_col, max_row, max_col in signature_merges:
+        # Reubicar las combinaciones y alturas del bloque de firmas.
+        for min_row, min_col, max_row, max_col in firmas_merges:
             try:
                 ws.merge_cells(
-                    start_row=min_row + insert_amount,
+                    start_row=min_row + filas_insertar,
                     start_column=min_col,
-                    end_row=max_row + insert_amount,
+                    end_row=max_row + filas_insertar,
                     end_column=max_col,
                 )
             except Exception:
                 pass
+        for fila, altura in firmas_alturas.items():
+            ws.row_dimensions[fila + filas_insertar].height = altura
+
+        # --- ESCRIBIR DETALLE Y SUBTOTALES ---
+        fila_actual = 8
+        for _, subconjunto in grupos:
+            etiqueta = _etiqueta_grupo(subconjunto)
+            for _, registro in subconjunto.iterrows():
+                valores = [
+                    etiqueta,
+                    _fecha_excel(registro.get("FECHA")),
+                    _texto(registro.get("DEPENDENCIA")),
+                    _texto(registro.get("SOLICITANTE")),
+                    _texto(registro.get("TIPO DE SOLICITUD")),
+                    _texto(registro.get("MEDIO DE SOLICITUD")),
+                    _normalizar_cumplido(registro.get("CUMPLIDO")),
+                    _fecha_excel(registro.get("FECHA ATENCIÓN")),
+                    _texto(registro.get("OBSERVACIONES")),
+                ]
+                for columna, valor in enumerate(valores, start=1):
+                    celda = ws.cell(row=fila_actual, column=columna)
+                    if columna in (2, 8):
+                        celda.value = valor
+                        celda.number_format = "dd-mmm-yy"
+                    else:
+                        celda.value = _neutralizar_formula(valor)
+                        if columna == 7:
+                            celda.number_format = "@"
+                    _estilo_dato(celda, columna)
+                ws.row_dimensions[fila_actual].height = 120
+                fila_actual += 1
+
+            # Subtotal del grupo.
+            for columna in range(1, 10):
+                celda = ws.cell(row=fila_actual, column=columna)
+                _estilo_fila_resumen(celda, columna)
+            ws.cell(row=fila_actual, column=1, value=f"ACTIVIDADES: {len(subconjunto)}")
+            ws.row_dimensions[fila_actual].height = 18
+            fila_actual += 1
+
+        # --- TOTAL GENERAL ---
+        try:
+            ws.merge_cells(
+                start_row=fila_actual, start_column=1, end_row=fila_actual, end_column=2
+            )
+        except Exception:
+            pass
+        for columna in range(1, 10):
+            celda = ws.cell(row=fila_actual, column=columna)
+            _estilo_fila_resumen(celda, columna, total=True)
+        ws.cell(
+            row=fila_actual, column=1, value=f"TOTAL ACTIVIDADES: {total_registros}"
+        )
+        ws.row_dimensions[fila_actual].height = 25.5
+
+        # --- BLOQUE DE FIRMAS ---
+        fila_firmas = fila_firma + filas_insertar
+        datos_firma = [
+            ("Fecha de informe:  ", _mes_informe(df)),
+            ("Elaborado por:     ", _texto((contrato_data or {}).get("nombre")).upper()),
+            ("Contratista", ""),
+            ("Vo Bo:", _texto((contrato_data or {}).get("supervisor")).upper()),
+            ("Supervisor contrato", ""),
+        ]
+        for desplazamiento, (etiqueta, valor) in enumerate(datos_firma):
+            fila = fila_firmas + desplazamiento
+            for columna in range(1, 10):
+                celda = ws.cell(row=fila, column=columna)
+                celda.border = _BORDE_FINO
+                celda.font = Font(name="Arial", size=10, bold=True)
+                celda.alignment = Alignment(
+                    horizontal="left", vertical="top", wrap_text=True
+                )
+            ws.cell(row=fila, column=1, value=etiqueta)
+            ws.cell(row=fila, column=2, value=valor)
+            ws.row_dimensions[fila].height = 30
+
+        # La plantilla conserva filas vacías con formato después de las firmas.
+        # Se eliminan para que el informe termine en el bloque de firmas.
+        ultima_fila = fila_firmas + len(datos_firma) - 1
+        for fila in range(ws.max_row, ultima_fila, -1):
+            if any(
+                ws.cell(row=fila, column=columna).value not in (None, "")
+                for columna in range(1, ws.max_column + 1)
+            ):
+                ultima_fila = fila
+                break
+        if ws.max_row > ultima_fila:
+            ws.delete_rows(ultima_fila + 1, ws.max_row - ultima_fila)
+
+        # Nombre de la hoja como en el archivo modelo.
+        ws.title = _titulo_hoja(df)[:31]
+
+        # Anchos del archivo institucional.
+        for columna, ancho in ANCHOS_COLUMNAS.items():
+            ws.column_dimensions[columna].width = ancho
 
         wb.save(output_path)
+        logger.info(
+            f"Informe Final generado: {total_registros} registros, "
+            f"{cantidad_grupos} grupos de actividad."
+        )
         return True
     except Exception as e:
-        logger.error(f"Error generando informe final: {e}")
+        logger.exception(f"Error generando informe final: {e}")
         return False
