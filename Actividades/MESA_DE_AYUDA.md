@@ -140,6 +140,37 @@ automáticamente la URL de ese servicio en los enlaces de Telegram y correo.
 
 Después de guardar las variables, Render reinicia el servicio solo.
 
+### Cómo obtener el chat_id y probar el bot
+
+El token y el chat_id deben ser los **mismos** en Render y en 260MB.
+
+1. En Telegram abra **@BotFather**. Si el bot ya existe, use `/mybots` →
+   el bot → **API Token**. Si el token anterior fue revocado, genere uno nuevo;
+   si el bot ya no existe, créelo con `/newbot`.
+2. Agregue el bot al grupo de la mesa de ayuda (por ejemplo, como miembro o
+   administrador) y envíe un mensaje en el grupo, por ejemplo
+   `/start@SuBot`.
+3. En el equipo abra la carpeta del proyecto y ejecute:
+
+   ```text
+   tools\telegram_conectar.bat
+   ```
+
+   También puede ejecutarlo desde una consola con:
+
+   ```text
+   python tools/telegram_conectar.py
+   ```
+
+4. El programa verifica el token, muestra los chats encontrados, permite
+   escoger el grupo, envía un mensaje de prueba y puede guardar el token y el
+   chat_id en `php/config.local.php`. Antes de guardar crea una copia `.bak`.
+5. Suba `php/config.local.php` a 260MB (o copie solo el token y el chat_id en
+   el archivo del hosting).
+6. En Render, servicio `actividades-app` → **Environment**, actualice
+   `TELEGRAM_TOKEN` y `TELEGRAM_CHAT_ID` con los mismos valores.
+7. Si el mensaje de prueba llegó al grupo, la conexión está bien.
+
 ---
 
 ## Paso 4. Verificar que las dos quedaron sincronizadas
