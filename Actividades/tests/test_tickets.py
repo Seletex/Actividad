@@ -37,6 +37,19 @@ def test_prioridad_invalida_se_normaliza(db):
     assert ticket["prioridad"] == "Media"
 
 
+def test_formulario_publico_muestra_todas_las_prioridades(cliente):
+    """El selector de prioridad debe traer opciones; si no, no se puede radicar."""
+    from ticket_templates import PRIORIDADES_MESA_AYUDA
+
+    respuesta = cliente.get("/ticket")
+    assert respuesta.status_code == 200
+    html = respuesta.get_data(as_text=True)
+
+    assert "__OPCIONES_PRIORIDAD__" not in html
+    for valor, _texto in PRIORIDADES_MESA_AYUDA:
+        assert '<option value="%s">' % valor in html
+
+
 def test_tomar_ticket(db):
     ticket = db.ticket_crear(DATOS_TICKET)
 
