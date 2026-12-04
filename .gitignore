@@ -28,6 +28,7 @@ logs/
 # Versión PHP: datos personales y configuración local
 php/datos/
 php/config.local.php
+php/config.local.php.bak*
 php/sql/datos_iniciales.sql
 
 # Carpetas de herramientas específicas
