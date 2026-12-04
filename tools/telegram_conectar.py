@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -75,6 +76,47 @@ def leer_token_archivo(ruta):
     except Exception as error:
         print("No se pudo leer el archivo del token: %s" % _texto(error, 200))
     return ""
+
+
+def leer_portapapeles():
+    """Devuelve el texto que hay ahora en el portapapeles de Windows."""
+    intentos = [
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw",
+        ],
+        ["pwsh", "-NoProfile", "-Command", "Get-Clipboard -Raw"],
+    ]
+    for comando in intentos:
+        try:
+            resultado = subprocess.run(
+                comando, capture_output=True, timeout=15, check=False
+            )
+            texto = resultado.stdout.decode("utf-8", "ignore")
+            texto = _limpiar_token(texto)
+            if texto:
+                return texto
+        except Exception:
+            continue
+    try:
+        import tkinter
+
+        ventana = tkinter.Tk()
+        ventana.withdraw()
+        texto = _limpiar_token(ventana.clipboard_get())
+        ventana.destroy()
+        return texto
+    except Exception:
+        return ""
+
+
+FORMATO_TOKEN = re.compile(r"^\d{6,12}:[A-Za-z0-9_-]{20,}$")
+
+
+def _parece_token(token):
+    return bool(FORMATO_TOKEN.match(_limpiar_token(token)))
 
 
 def leer_config():
@@ -278,12 +320,30 @@ def guardar_config(token, chat_id):
 
 
 def pedir_token():
+    """Pide el token sin mostrarlo y cae al portapapeles si el pegado falla."""
     print("\nPega el token nuevo del bot (no se mostrará en pantalla).")
     print("Lo entrega @BotFather en Telegram con /newbot o /token.")
     try:
-        return _limpiar_token(getpass.getpass("Token: "))
-    except EOFError:
+        token = _limpiar_token(getpass.getpass("Token (Enter vacío = leer portapapeles): "))
+    except (EOFError, KeyboardInterrupt):
+        token = ""
+    if not token:
+        print("No se escribió nada. Leyendo el portapapeles…")
+        token = leer_portapapeles()
+        if not token:
+            print(
+                "El portapapeles está vacío o la consola no permite pegar.\n"
+                "Copia el token en Telegram (BotFather -> API Token -> Copiar)\n"
+                "y vuelve a ejecutar este programa."
+            )
+            return ""
+    if not _parece_token(token):
+        print(
+            "Eso no parece un token de Telegram (debe ser 123456789:ABC...).\n"
+            "Revisa que copiaste el token completo y no otra cosa."
+        )
         return ""
+    return token
 
 
 def main():
@@ -298,6 +358,13 @@ def main():
     analizador.add_argument(
         "--token-file",
         help="Archivo de texto con el token (primera línea). Evita pegarlo en la consola.",
+    )
+    analizador.add_argument(
+        "--portapapeles",
+        "--clipboard",
+        dest="portapapeles",
+        action="store_true",
+        help="Leer el token del portapapeles de Windows, sin pegarlo en la consola.",
     )
     analizador.add_argument("--chat", help="chat_id al que se enviará la prueba.")
     analizador.add_argument(
@@ -319,7 +386,17 @@ def main():
     argumentos = analizador.parse_args()
 
     _, token_config, chat_config = leer_config()
-    if argumentos.token_file:
+    if argumentos.portapapeles:
+        token = leer_portapapeles()
+        if not token:
+            print("No se pudo leer el portapapeles o está vacío.")
+            print("Copia el token de @BotFather y vuelve a intentar.")
+            return 1
+        if not _parece_token(token):
+            print("El portapapeles no contiene un token de Telegram válido.")
+            print("Copia el token completo en @BotFather -> API Token -> Copiar.")
+            return 1
+    elif argumentos.token_file:
         token = leer_token_archivo(argumentos.token_file)
         if not token:
             return 1
