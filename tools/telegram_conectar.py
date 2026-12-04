@@ -54,11 +54,27 @@ def _texto(valor, limite=120):
     return valor if len(valor) <= limite else valor[: limite - 1] + "…"
 
 
+def _limpiar_token(token):
+    """Quita espacios y caracteres de control que se cuelan al pegar."""
+    return re.sub(r"[\x00-\x1f\x7f]", "", str(token or "")).strip()
+
+
 def _enmascarar(token):
-    token = (token or "").strip()
+    token = _limpiar_token(token)
     if len(token) <= 10:
         return "(token corto)"
     return token[:6] + "…" + token[-4:]
+
+
+def leer_token_archivo(ruta):
+    """Lee el token desde un archivo de texto (primera línea no vacía)."""
+    try:
+        for linea in Path(ruta).read_text(encoding="utf-8-sig").splitlines():
+            if linea.strip():
+                return _limpiar_token(linea)
+    except Exception as error:
+        print("No se pudo leer el archivo del token: %s" % _texto(error, 200))
+    return ""
 
 
 def leer_config():
@@ -85,6 +101,7 @@ def leer_config():
 
 def llamar(token, metodo, parametros=None, post=False):
     """Llama a la API de Telegram sin imprimir nunca la URL con el token."""
+    token = _limpiar_token(token)
     url = API.format(token=token, metodo=metodo)
     datos = None
     if parametros:
@@ -264,7 +281,7 @@ def pedir_token():
     print("\nPega el token nuevo del bot (no se mostrará en pantalla).")
     print("Lo entrega @BotFather en Telegram con /newbot o /token.")
     try:
-        return getpass.getpass("Token: ").strip()
+        return _limpiar_token(getpass.getpass("Token: "))
     except EOFError:
         return ""
 
@@ -277,6 +294,10 @@ def main():
     analizador.add_argument(
         "--token",
         help="Token del bot. Si no se indica, se lee de config.local.php.",
+    )
+    analizador.add_argument(
+        "--token-file",
+        help="Archivo de texto con el token (primera línea). Evita pegarlo en la consola.",
     )
     analizador.add_argument("--chat", help="chat_id al que se enviará la prueba.")
     analizador.add_argument(
@@ -298,7 +319,14 @@ def main():
     argumentos = analizador.parse_args()
 
     _, token_config, chat_config = leer_config()
-    token = (argumentos.token or os.environ.get("TELEGRAM_TOKEN") or token_config).strip()
+    if argumentos.token_file:
+        token = leer_token_archivo(argumentos.token_file)
+        if not token:
+            return 1
+    else:
+        token = _limpiar_token(
+            argumentos.token or os.environ.get("TELEGRAM_TOKEN") or token_config
+        )
 
     print("Conexión de Telegram - Mesa de Ayuda")
     print("=" * 42)
