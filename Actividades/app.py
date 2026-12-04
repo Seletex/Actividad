@@ -557,6 +557,18 @@ def salud():
         "registros": 0,
         # En Render permite confirmar qué commit está desplegado.
         "version": (os.environ.get("RENDER_GIT_COMMIT") or "local")[:7],
+        # Solo indica si las variables existen, nunca su valor.
+        "telegram": (
+            "configurado"
+            if (os.environ.get("TELEGRAM_TOKEN") or "").strip()
+            and (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+            else "no configurado"
+        ),
+        "respaldo": (
+            "configurado"
+            if (os.environ.get("RESPALDO_TOKEN") or "").strip()
+            else "no configurado"
+        ),
     }
     codigo = 200
     try:

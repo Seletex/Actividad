@@ -124,6 +124,21 @@ class TestEstadoDelServicio:
         assert isinstance(datos["registros"], int)
         assert isinstance(datos["version"], str) and datos["version"]
 
+    def test_salud_indica_si_telegram_esta_configurado(self, app, cliente, monkeypatch):
+        monkeypatch.delenv("TELEGRAM_TOKEN", raising=False)
+        monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+
+        datos = json.loads(cliente.get("/salud").get_data(as_text=True))
+        assert datos["telegram"] == "no configurado"
+        assert "TELEGRAM_TOKEN" not in str(datos)
+
+        monkeypatch.setenv("TELEGRAM_TOKEN", "123456789:ABCdef")
+        monkeypatch.setenv("TELEGRAM_CHAT_ID", "-5206707630")
+
+        datos = json.loads(cliente.get("/salud").get_data(as_text=True))
+        assert datos["telegram"] == "configurado"
+        assert "123456789" not in str(datos)
+
     def test_salud_avisa_cuando_la_base_no_responde(self, app, cliente, monkeypatch):
         import database
 
