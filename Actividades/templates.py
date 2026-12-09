@@ -813,7 +813,8 @@ EXPORTAR_TEMPLATE = """
                                     <div class="mb-3">
                                         <label class="form-label">Tipo de Reporte</label>
                                         <select class="form-select" name="tipo_reporte">
-                                            <option value="final" selected>Informe Final (Detallado)</option>
+                                            <option value="final" selected>Informe Final (Cantidades por actividad)</option>
+                                            <option value="final_detallado">Informe Final (Detalle fila por fila)</option>
                                             <option value="detallado">Detallado (Plantilla Base)</option>
                                         </select>
                                     </div>

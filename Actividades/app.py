@@ -2029,6 +2029,9 @@ def exportar():
         if formato == 'excel':
             generado = False
             if tipo_reporte == 'final':
+                from export_final_service import generar_informe_final_cantidades
+                generado = generar_informe_final_cantidades(df, tmp_path, contrato_data=contrato_data, usuario=usuario_filtro)
+            elif tipo_reporte == 'final_detallado':
                 from export_final_service import generar_informe_final_resumen
                 generado = generar_informe_final_resumen(df, tmp_path, contrato_data=contrato_data, usuario=usuario_filtro)
             else:

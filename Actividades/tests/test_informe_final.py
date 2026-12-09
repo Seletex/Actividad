@@ -257,5 +257,10 @@ def test_ruta_exportar_genera_el_informe_final(
     assert ws["C3"].value.upper() == "OBJETO DE PRUEBA"
     assert ws["C4"].value == "PERSONA DE PRUEBA"
 
-    total = _etiqueta_en(ws, "TOTAL ACTIVIDADES:")
-    assert ws.cell(row=total, column=1).value == "TOTAL ACTIVIDADES: 2"
+    # Formato resumen (cantidades): una fila por actividad + total.
+    total = _etiqueta_en(ws, "TOTAL ACTIVIDADES")
+    assert ws.cell(row=total, column=1).value == "TOTAL ACTIVIDADES"
+    # Las dos variantes se agrupan en una sola actividad; cantidad total = 2.
+    assert ws.cell(row=total, column=6).value == 2
+    encabezados = [str(c.value).strip().upper() for c in ws[7] if c.value]
+    assert "CANTIDAD" in encabezados

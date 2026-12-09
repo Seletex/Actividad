@@ -499,3 +499,193 @@ def generar_informe_final_resumen(df, output_path, contrato_data=None, usuario=N
     except Exception as e:
         logger.exception(f"Error generando informe final: {e}")
         return False
+
+
+def _estilo_resumen_encabezado(celda):
+    celda.border = _BORDE_FINO
+    celda.font = Font(name="Calibri", size=14, bold=False)
+    celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+
+def _estilo_resumen_dato(celda, columna):
+    celda.border = _BORDE_FINO
+    celda.font = Font(name="Calibri", size=14, bold=(columna == 6))
+    celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+
+def _estilo_resumen_total(celda, columna):
+    celda.border = _BORDE_FINO
+    celda.font = Font(name="Calibri", size=14, bold=(columna == 6))
+    celda.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+
+@medir_tiempo
+def generar_informe_final_cantidades(df, output_path, contrato_data=None, usuario=None):
+    """Genera el Informe Final resumido: cada actividad y cuántas veces se hizo.
+
+    Formato tipo "Resumido 25": una fila por tipo de actividad con la columna
+    CANTIDAD y un TOTAL ACTIVIDADES al final.
+    """
+    try:
+        logger.info(f"Generando Informe Final por cantidades. Registros iniciales: {len(df)}")
+
+        if df is None or df.empty:
+            logger.warning("Generar Informe Final cantidades: DataFrame vacío")
+            return False
+
+        if usuario and "USUARIO" in df.columns:
+            df = df[df["USUARIO"] == usuario].copy()
+            logger.info(f"Reporte Final cantidades: Filtrado para usuario '{usuario}'. Registros: {len(df)}")
+
+        if df.empty:
+            logger.warning(f"Reporte Final cantidades: No hay registros para el usuario '{usuario}'.")
+            return False
+
+        grupos = _preparar_filas(df)
+        if not grupos:
+            logger.warning("Reporte Final cantidades: no hay actividades válidas para el informe.")
+            return False
+
+        totales = [(_etiqueta_grupo(subconjunto), len(subconjunto)) for _, subconjunto in grupos]
+        total_registros = sum(cantidad for _, cantidad in totales)
+
+        wb = _cargar_plantilla()
+        ws = wb.active
+        _escribir_encabezado(ws, df, contrato_data)
+
+        # Ubicar bloque de firmas.
+        fila_firma = 9
+        for fila in range(8, min(ws.max_row, 30) + 1):
+            if "fecha de informe" in _texto(ws.cell(row=fila, column=1).value).lower():
+                fila_firma = fila
+                break
+
+        firmas_merges = []
+        firmas_alturas = {}
+        for rango in list(ws.merged_cells.ranges):
+            if rango.min_row >= fila_firma:
+                firmas_merges.append((rango.min_row, rango.min_col, rango.max_row, rango.max_col))
+                try:
+                    ws.unmerge_cells(str(rango))
+                except Exception:
+                    pass
+        for fila in range(fila_firma, min(ws.max_row, fila_firma + 5) + 1):
+            altura = ws.row_dimensions[fila].height
+            if altura is not None:
+                firmas_alturas[fila] = altura
+
+        # Una fila por actividad + una fila de total. La fila 8 de la plantilla
+        # queda para la primera actividad.
+        filas_necesarias = len(totales) + 1
+        filas_extra = max(0, filas_necesarias - 1)
+        if filas_extra:
+            ws.insert_rows(8, amount=filas_extra)
+
+        desplazamiento = filas_extra
+        for min_row, min_col, max_row, max_col in firmas_merges:
+            try:
+                ws.merge_cells(start_row=min_row + desplazamiento, start_column=min_col,
+                               end_row=max_row + desplazamiento, end_column=max_col)
+            except Exception:
+                pass
+        for fila, altura in firmas_alturas.items():
+            ws.row_dimensions[fila + desplazamiento].height = altura
+
+        # Encabezado resumido.
+        for rango in list(ws.merged_cells.ranges):
+            if rango.min_row == 7 and rango.max_row == 7:
+                try:
+                    ws.unmerge_cells(str(rango))
+                except Exception:
+                    pass
+        for col in range(1, 11):
+            celda = ws.cell(row=7, column=col)
+            celda.value = None
+            _estilo_resumen_encabezado(celda)
+        ws.cell(row=7, column=1, value="TIPO DE ACTIVIDAD")
+        ws.cell(row=7, column=6, value="CANTIDAD")
+        ws.merge_cells(start_row=7, start_column=1, end_row=7, end_column=5)
+        ws.merge_cells(start_row=7, start_column=6, end_row=7, end_column=10)
+        for col in range(1, 11):
+            _estilo_resumen_encabezado(ws.cell(row=7, column=col))
+        ws.row_dimensions[7].height = 18.75
+
+        # Filas de actividades.
+        fila_actual = 8
+        for etiqueta, cantidad in totales:
+            for rango in list(ws.merged_cells.ranges):
+                if rango.min_row == fila_actual and rango.max_row == fila_actual:
+                    try:
+                        ws.unmerge_cells(str(rango))
+                    except Exception:
+                        pass
+            ws.cell(row=fila_actual, column=1, value=_neutralizar_formula(etiqueta))
+            ws.cell(row=fila_actual, column=6, value=cantidad)
+            ws.merge_cells(start_row=fila_actual, start_column=1, end_row=fila_actual, end_column=5)
+            ws.merge_cells(start_row=fila_actual, start_column=6, end_row=fila_actual, end_column=10)
+            for col in range(1, 11):
+                _estilo_resumen_dato(ws.cell(row=fila_actual, column=col), col)
+            ws.row_dimensions[fila_actual].height = 18.75
+            fila_actual += 1
+
+        # Total.
+        for rango in list(ws.merged_cells.ranges):
+            if rango.min_row == fila_actual and rango.max_row == fila_actual:
+                try:
+                    ws.unmerge_cells(str(rango))
+                except Exception:
+                    pass
+        ws.cell(row=fila_actual, column=1, value="TOTAL ACTIVIDADES")
+        ws.cell(row=fila_actual, column=6, value=total_registros)
+        ws.merge_cells(start_row=fila_actual, start_column=1, end_row=fila_actual, end_column=5)
+        ws.merge_cells(start_row=fila_actual, start_column=6, end_row=fila_actual, end_column=10)
+        for col in range(1, 11):
+            _estilo_resumen_total(ws.cell(row=fila_actual, column=col), col)
+        ws.row_dimensions[fila_actual].height = 18.75
+
+        # Firmas.
+        fila_firmas = fila_firma + desplazamiento
+        datos_firma = [
+            ("Fecha de informe:  ", _mes_informe(df)),
+            ("Elaborado por:     ", _texto((contrato_data or {}).get("nombre")).upper()),
+            ("Contratista", ""),
+            ("Vo Bo:", _texto((contrato_data or {}).get("supervisor")).upper()),
+            ("Supervisor contrato", ""),
+        ]
+        for i, (etiqueta, valor) in enumerate(datos_firma):
+            fila = fila_firmas + i
+            for col in range(1, 11):
+                celda = ws.cell(row=fila, column=col)
+                celda.border = _BORDE_FINO
+                celda.font = Font(name="Arial", size=10, bold=True)
+                celda.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+            ws.cell(row=fila, column=1, value=etiqueta)
+            ws.cell(row=fila, column=2, value=valor)
+            ws.row_dimensions[fila].height = 30
+
+        ultima_fila = fila_firmas + len(datos_firma) - 1
+        for fila in range(ws.max_row, ultima_fila, -1):
+            if any(ws.cell(row=fila, column=col).value not in (None, "") for col in range(1, ws.max_column + 1)):
+                ultima_fila = fila
+                break
+        if ws.max_row > ultima_fila:
+            ws.delete_rows(ultima_fila + 1, ws.max_row - ultima_fila)
+
+        ws.title = _titulo_hoja(df)[:31]
+        for columna, ancho in ANCHOS_COLUMNAS.items():
+            ws.column_dimensions[columna].width = ancho
+        ws.column_dimensions["A"].width = 37.86
+        ws.column_dimensions["F"].width = 13.0
+        ws.column_dimensions["G"].width = 13.0
+        ws.column_dimensions["H"].width = 4.57
+        ws.column_dimensions["I"].width = 6.14
+        ws.column_dimensions["J"].width = 8.0
+
+        wb.save(output_path)
+        logger.info(
+            f"Informe Final cantidades generado: {total_registros} registros, {len(totales)} actividades."
+        )
+        return True
+    except Exception as e:
+        logger.exception(f"Error generando informe final por cantidades: {e}")
+        return False
